@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-11T12:00:00.000Z",
+  "news": [
+    {
+      "id": "2026-12-11-launcher-news",
+      "date": "2026-12-11",
+      "tag_ru": "Обновление",
+      "tag_en": "Update",
+      "title_ru": "Новости и changelog теперь в лаунчере",
+      "title_en": "News and changelog are now in the launcher",
+      "body_ru": "В лаунчере появился раздел «Новости и обновления». Теперь последние новости проекта, список изменений клиента и важные объявления всегда под рукой — прямо перед запуском игры.\n\nПубликация выполняется из админ-панели сайта: опишите обновление, сгенерируйте текст с помощью AI-ассистента и отправьте его на сайт и в лаунчер одной кнопкой.",
+      "body_en": "The launcher now has a News & Updates section. The latest project news, client changelog and important announcements are always at hand — right before you launch the game.\n\nPublishing is done from the site admin panel: describe the update, generate the text with the AI assistant and send it to the site and launcher with one click."
+    },
+    {
+      "id": "2026-12-05-menu-art",
+      "date": "2026-12-05",
+      "tag_ru": "Клиент",
+      "tag_en": "Client",
+      "title_ru": "Возвращено оформление главного меню",
+      "title_en": "Main menu artwork restored",
+      "body_ru": "В HydraClient v19 восстановлены фон и оформление главного меню. Клиент снова встречает вас фирменным экраном HydraClient, а не стандартным меню Minecraft.\n\nЕсли вы видите стандартное меню, запускайте игру через HydraClient Launcher и убедитесь, что клиент установлен в папку %LOCALAPPDATA%\\HydraClient.",
+      "body_en": "HydraClient v19 restores the main menu background and styling. The client greets you with the HydraClient screen again instead of the vanilla Minecraft menu.\n\nIf you see the vanilla menu, launch the game through HydraClient Launcher and make sure the client is installed in %LOCALAPPDATA%\\HydraClient."
+    }
+  ],
+  "changelog": [
+    {
+      "version": "20",
+      "date": "2026-12-11",
+      "title_ru": "Новости в лаунчере",
+      "title_en": "Launcher news",
+      "items_ru": [
+        "В лаунчер добавлен раздел «Новости и обновления».",
+        "Новости и changelog публикуются из админ-панели сайта.",
+        "Добавлен AI-ассистент для подготовки обновлений через OpenRouter.",
+        "Ключи API хранятся только в браузере администратора."
+      ],
+      "items_en": [
+        "Added a News & Updates section to the launcher.",
+        "News and changelog can be published from the site admin panel.",
+        "Added an AI assistant for preparing updates via OpenRouter.",
+        "API keys are stored only in the administrator's browser."
+      ]
+    },
+    {
+      "version": "19",
+      "date": "2026-12-05",
+      "title_ru": "Фирменное меню и актуальные модули",
+      "title_en": "Branded menu and up-to-date modules",
+      "items_ru": [
+        "Восстановлены фон и оформление главного меню HydraClient.",
+        "Собрана актуальная версия клиента с новыми модулями.",
+        "Исправлены маппинги Fabric и совместимость с Fabric API 0.141.6+1.21.11."
+      ],
+      "items_en": [
+        "Restored the HydraClient main menu background and styling.",
+        "Built the latest client version with new modules.",
+        "Fixed Fabric mappings and compatibility with Fabric API 0.141.6+1.21.11."
+      ]
+    }
+  ]
+}

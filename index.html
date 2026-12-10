@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
 
@@ -34,6 +34,7 @@
     <li><a href="#video"       data-i18n="nav2">Видеообзор</a></li>
     <li><a href="#pricing"     data-i18n="nav3">Купить</a></li>
     <li><a href="#support"     data-i18n="nav4">Поддержка</a></li>
+    <li><a href="#news"        data-i18n="nav5">Новости</a></li>
   </ul>
 
   <!-- Правая часть: язык + кнопка купить + гамбургер -->
@@ -70,6 +71,7 @@
   <a href="#video"    onclick="closeMobileMenu()" data-mob-i18n="nav2">Видеообзор</a>
   <a href="#pricing"  onclick="closeMobileMenu()" data-mob-i18n="nav3">Купить</a>
   <a href="#support"  onclick="closeMobileMenu()" data-mob-i18n="nav4">Поддержка</a>
+  <a href="#news"     onclick="closeMobileMenu()" data-mob-i18n="nav5">Новости</a>
   <button class="mobile-auth" onclick="closeMobileMenu(); openProfile()" data-mob-i18n="profileTitle">Профиль</button>
   <button class="mobile-auth" id="mobRegister" onclick="closeMobileMenu(); handleNavRegister()" data-mob-i18n="navRegister">Регистрация</button>
   <button class="mobile-auth" id="mobLogin" onclick="closeMobileMenu(); handleNavLogin()" data-mob-i18n="navLogin">Войти</button>
@@ -343,6 +345,39 @@
 <div class="divider"></div>
 
 <!-- ════════════════════════════════════════
+     НОВОСТИ И CHANGELOG
+════════════════════════════════════════ -->
+<section id="news">
+  <div class="container">
+
+    <div class="section-header reveal">
+      <div class="section-eyebrow" data-i18n="newsEyebrow">Обновления</div>
+      <h2 class="section-title" data-i18n="sectionNews">Новости и обновления</h2>
+      <p class="section-subtitle" data-i18n="newsSubtitle">
+        Последние изменения HydraClient и важные объявления.
+      </p>
+    </div>
+
+    <div class="news-layout">
+      <div class="news-feed" id="newsFeed">
+        <div class="news-empty" data-i18n="newsLoading">Загрузка новостей...</div>
+      </div>
+
+      <aside class="changelog-card reveal reveal-d1">
+        <h3 class="changelog-title" data-i18n="changelogTitle">Changelog</h3>
+        <div id="changelogList" class="changelog-list"></div>
+        <a class="changelog-more" id="newsSiteLink" href="#" target="_blank" rel="noopener" data-i18n="newsOpenSite">
+          Открыть сайт
+        </a>
+      </aside>
+    </div>
+
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ════════════════════════════════════════
      FOOTER
 ════════════════════════════════════════ -->
 <footer class="footer">
@@ -366,6 +401,7 @@
         <li><a href="#video"    data-i18n="nav2">Видеообзор</a></li>
         <li><a href="#pricing"  data-i18n="nav3">Купить</a></li>
         <li><a href="#support"  data-i18n="nav4">Поддержка</a></li>
+        <li><a href="#news"     data-i18n="nav5">Новости</a></li>
       </ul>
     </div>
 
@@ -685,6 +721,61 @@
             <button type="submit" class="btn btn-outline">Сбросить</button>
           </div>
         </form>
+
+        <div class="profile-divider"></div>
+        <h4 class="profile-section-title">AI-ассистент обновлений</h4>
+        <p class="auth-hint">
+          Опишите обновление по-русски — ассистент подготовит новость и changelog.
+          Ключи API и GitHub хранятся только в этом браузере (localStorage)
+          и никогда не попадают в код сайта.
+        </p>
+        <p class="auth-hint">
+          OpenRouter блокирует прямые запросы из браузера (CORS). Для него укажите
+          CORS-прокси ниже. Без прокси используйте DeepSeek, Gemini или Mistral —
+          они работают напрямую.
+        </p>
+
+        <div class="admin-ai-settings">
+          <label class="admin-ai-field">
+            <span>Провайдер</span>
+            <select id="aiProvider" onchange="applyAiProviderDefaults()">
+              <option value="deepseek">DeepSeek (напрямую)</option>
+              <option value="gemini">Google Gemini (напрямую)</option>
+              <option value="mistral">Mistral (напрямую)</option>
+              <option value="openrouter">OpenRouter (нужен CORS-прокси)</option>
+            </select>
+          </label>
+          <label class="admin-ai-field">
+            <span>API key выбранного провайдера</span>
+            <input type="password" id="aiKey" placeholder="Вставьте ключ API" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="admin-ai-field">
+            <span>Модель</span>
+            <input type="text" id="aiModel" value="deepseek-chat" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="admin-ai-field">
+            <span>CORS-прокси для OpenRouter (необязательно)</span>
+            <input type="text" id="aiProxy" placeholder="https://your-worker.workers.dev/" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="admin-ai-field">
+            <span>GitHub token (contents: write)</span>
+            <input type="password" id="aiGithubToken" placeholder="github_pat_..." autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+
+        <label class="admin-ai-field">
+          <span>Описание обновления</span>
+          <textarea id="aiPrompt" rows="4" maxlength="4000" placeholder="Например: добавили новый модуль Fly, исправили меню и обновили дизайн лаунчера. Напиши короткую новость и changelog."></textarea>
+        </label>
+
+        <div class="admin-ai-actions">
+          <button type="button" class="btn btn-primary" id="aiGenerateBtn" onclick="handleAiGenerate()">Сгенерировать</button>
+          <button type="button" class="btn btn-outline" onclick="saveAiSettings()">Сохранить ключи</button>
+          <button type="button" class="btn btn-outline" id="aiPublishBtn" onclick="handleAiPublish()" hidden>Опубликовать</button>
+        </div>
+
+        <p class="auth-status" id="aiStatus" role="status" aria-live="polite"></p>
+        <div class="ai-preview" id="aiPreview" hidden></div>
       </div>
 
       <div class="profile-divider"></div>
@@ -722,7 +813,7 @@
   <span id="toastMsg"></span>
 </div>
 
-<script src="config.js?v=5"></script>
-<script src="script.js?v=7"></script>
+<script src="config.js?v=6"></script>
+<script src="script.js?v=8"></script>
 </body>
 </html>

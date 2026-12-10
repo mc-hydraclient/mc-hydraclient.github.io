@@ -21,6 +21,8 @@ document.addEventListener('DOMContentLoaded', () => {
   setupCursorGlow();
   setupSmoothLinks();
   updateAuthUI();
+  loadNews();
+  loadAiSettings();
 
   // Видео из конфига — показываем сразу без участия пользователя
   if (CONFIG.video.url) embedVideo(CONFIG.video.url);
@@ -238,6 +240,7 @@ function setLanguage(lang) {
   // Перестроить динамические секции
   buildFeatures();
   buildPricing();
+  renderNews();
 }
 
 /* ════════════════════════════════════════
@@ -1330,3 +1333,559 @@ document.addEventListener('click', function(e) {
   showToast('Для скачивания лаунчера необходимо зарегистрироваться и войти в аккаунт.', 'error');
   openAuth('register');
 });
+
+/* ════════════════════════════════════════
+   NEWS / CHANGELOG
+════════════════════════════════════════ */
+const NEWS_SOURCES = [
+  'news.json',
+  'https://mc-hydraclient.github.io/news.json',
+  'https://kirril646-sys.github.io/hydraclient-site/news.json',
+  'https://cdn.jsdelivr.net/gh/mc-hydraclient/mc-hydraclient.github.io@main/news.json'
+];
+
+let siteNewsData = null;
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function pickI18n(obj, field, lang) {
+  if (!obj) return '';
+  return obj[`${field}_${lang}`] || obj[`${field}_en`] || obj[`${field}_ru`] || obj[field] || '';
+}
+
+function pickItems(entry, lang) {
+  const list = entry?.[`items_${lang}`] || entry?.items_ru || entry?.items_en || [];
+  return Array.isArray(list) ? list : [];
+}
+
+function renderInlineMarkdown(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  return html;
+}
+
+function renderPostBody(text) {
+  const paragraphs = String(text || '').split(/\n{2,}/);
+  return paragraphs.map(part => {
+    const lines = part.split(/\n/);
+    const isList = lines.length > 0 && lines.every(line => /^\s*[-*•]\s+/.test(line));
+    if (isList) {
+      return `<ul>${lines.map(line => `<li>${renderInlineMarkdown(line.replace(/^\s*[-*•]\s+/, ''))}</li>`).join('')}</ul>`;
+    }
+    return `<p>${lines.map(renderInlineMarkdown).join('<br>')}</p>`;
+  }).join('');
+}
+
+function renderNews() {
+  const feed = document.getElementById('newsFeed');
+  const list = document.getElementById('changelogList');
+  if (!feed || !list) return;
+
+  const siteLink = document.getElementById('newsSiteLink');
+  if (siteLink) siteLink.href = 'https://mc-hydraclient.github.io/#news';
+
+  if (!siteNewsData) {
+    feed.innerHTML = `<div class="news-empty">${escapeHtml(authText('newsLoading'))}</div>`;
+    return;
+  }
+
+  const news = Array.isArray(siteNewsData.news) ? siteNewsData.news.slice(0, 10) : [];
+  const changelog = Array.isArray(siteNewsData.changelog) ? siteNewsData.changelog.slice(0, 8) : [];
+
+  feed.innerHTML = news.length
+    ? news.map(item => `
+      <article class="news-item reveal visible">
+        <div class="news-meta">
+          <span class="news-date">${escapeHtml(item.date || '')}</span>
+          ${(item.tag_ru || item.tag_en || item.tag) ? `<span class="news-tag">${escapeHtml(pickI18n(item, 'tag', currentLang))}</span>` : ''}
+        </div>
+        <h3 class="news-title">${escapeHtml(pickI18n(item, 'title', currentLang))}</h3>
+        <div class="news-body">${renderPostBody(pickI18n(item, 'body', currentLang))}</div>
+      </article>
+    `).join('')
+    : `<div class="news-empty">${escapeHtml(authText('newsEmpty'))}</div>`;
+
+  list.innerHTML = changelog.length
+    ? changelog.map(entry => `
+      <div class="changelog-entry">
+        <div class="changelog-head">
+          <span class="changelog-version">v${escapeHtml(entry.version || '')}</span>
+          <span class="changelog-date">${escapeHtml(entry.date || '')}</span>
+        </div>
+        ${pickI18n(entry, 'title', currentLang) ? `<div class="changelog-name">${escapeHtml(pickI18n(entry, 'title', currentLang))}</div>` : ''}
+        <ul>${pickItems(entry, currentLang).map(item => `<li>${renderInlineMarkdown(item)}</li>`).join('')}</ul>
+      </div>
+    `).join('')
+    : '';
+}
+
+async function loadNews() {
+  for (const source of NEWS_SOURCES) {
+    try {
+      const url = new URL(source, window.location.href);
+      url.searchParams.set('_', String(Date.now()));
+      const response = await fetch(url.toString(), { cache: 'no-store' });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (!data || (!Array.isArray(data.news) && !Array.isArray(data.changelog))) continue;
+      siteNewsData = data;
+      renderNews();
+      return;
+    } catch (error) {
+      // try the next mirror
+    }
+  }
+
+  const feed = document.getElementById('newsFeed');
+  if (feed) feed.innerHTML = `<div class="news-empty">${escapeHtml(authText('newsError'))}</div>`;
+}
+
+/* ════════════════════════════════════════
+   AI ADMIN ASSISTANT
+   Providers: DeepSeek / Gemini / Mistral (direct) and OpenRouter (via proxy).
+   Keys are kept only in localStorage of the administrator's browser.
+════════════════════════════════════════ */
+const AI_LOCAL = {
+  provider: 'hydraclient_ai_provider',
+  key: 'hydraclient_ai_key',
+  model: 'hydraclient_ai_model',
+  proxy: 'hydraclient_ai_proxy',
+  github: 'hydraclient_ai_github_token'
+};
+
+const AI_PROVIDERS = {
+  deepseek: {
+    label: 'DeepSeek',
+    model: 'deepseek-chat',
+    models: ['deepseek-chat', 'deepseek-reasoner'],
+    kind: 'openai',
+    endpoint: 'https://api.deepseek.com/chat/completions'
+  },
+  gemini: {
+    label: 'Google Gemini',
+    model: 'gemini-2.0-flash',
+    models: ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+    kind: 'gemini',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models'
+  },
+  mistral: {
+    label: 'Mistral',
+    model: 'mistral-small-latest',
+    models: ['mistral-small-latest', 'mistral-large-latest', 'open-mistral-nemo'],
+    kind: 'openai',
+    endpoint: 'https://api.mistral.ai/v1/chat/completions'
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    model: 'deepseek/deepseek-chat',
+    models: ['deepseek/deepseek-chat', 'openai/gpt-4o-mini', 'google/gemini-2.0-flash-001', 'anthropic/claude-3.5-haiku'],
+    kind: 'openai',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions'
+  }
+};
+
+const AI_REPOS = [
+  { repo: 'mc-hydraclient/mc-hydraclient.github.io', branch: 'main' },
+  { repo: 'kirril646-sys/hydraclient-site', branch: 'main' }
+];
+
+let aiDraft = null;
+
+function aiEl(id) {
+  return document.getElementById(id);
+}
+
+function setAiStatus(message, isError) {
+  const el = aiEl('aiStatus');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('error', Boolean(isError));
+  el.classList.toggle('success', Boolean(message) && !isError);
+}
+
+function applyAiProviderDefaults() {
+  const providerId = aiEl('aiProvider')?.value || 'deepseek';
+  const provider = AI_PROVIDERS[providerId] || AI_PROVIDERS.deepseek;
+  const modelEl = aiEl('aiModel');
+  if (modelEl) {
+    modelEl.value = provider.model;
+    const listId = 'aiModelOptions';
+    let list = document.getElementById(listId);
+    if (!list) {
+      list = document.createElement('datalist');
+      list.id = listId;
+      modelEl.setAttribute('list', listId);
+      modelEl.parentNode.appendChild(list);
+    }
+    list.innerHTML = provider.models.map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+  }
+  const keyEl = aiEl('aiKey');
+  if (keyEl) keyEl.placeholder = `${provider.label} API key`;
+  const proxyField = aiEl('aiProxy')?.closest('.admin-ai-field');
+  if (proxyField) proxyField.hidden = providerId !== 'openrouter';
+}
+
+function loadAiSettings() {
+  const providerEl = aiEl('aiProvider');
+  const savedProvider = localStorage.getItem(AI_LOCAL.provider);
+  if (providerEl && savedProvider && AI_PROVIDERS[savedProvider]) providerEl.value = savedProvider;
+
+  const savedModel = localStorage.getItem(AI_LOCAL.model);
+  const providerId = providerEl?.value || 'deepseek';
+  const provider = AI_PROVIDERS[providerId] || AI_PROVIDERS.deepseek;
+
+  const keyEl = aiEl('aiKey');
+  if (keyEl && !keyEl.value) keyEl.value = localStorage.getItem(`${AI_LOCAL.key}_${providerId}`) || localStorage.getItem(AI_LOCAL.key) || '';
+
+  const modelEl = aiEl('aiModel');
+  if (modelEl) modelEl.value = savedModel || provider.model;
+
+  const proxyEl = aiEl('aiProxy');
+  if (proxyEl && !proxyEl.value) proxyEl.value = localStorage.getItem(AI_LOCAL.proxy) || '';
+
+  const tokenEl = aiEl('aiGithubToken');
+  if (tokenEl && !tokenEl.value) tokenEl.value = localStorage.getItem(AI_LOCAL.github) || '';
+
+  applyAiProviderDefaults();
+  if (modelEl && savedModel) modelEl.value = savedModel;
+  if (providerEl) providerEl.onchange = function () { applyAiProviderDefaults(); onAiProviderChange(); };
+}
+
+function onAiProviderChange() {
+  const providerId = aiEl('aiProvider')?.value || 'deepseek';
+  const keyEl = aiEl('aiKey');
+  if (keyEl) keyEl.value = localStorage.getItem(`${AI_LOCAL.key}_${providerId}`) || '';
+}
+
+function saveAiSettings() {
+  const providerId = aiEl('aiProvider')?.value || 'deepseek';
+  const key = (aiEl('aiKey')?.value || '').trim();
+  const model = (aiEl('aiModel')?.value || '').trim();
+  const proxy = (aiEl('aiProxy')?.value || '').trim();
+  const token = (aiEl('aiGithubToken')?.value || '').trim();
+
+  localStorage.setItem(AI_LOCAL.provider, providerId);
+  if (key) localStorage.setItem(`${AI_LOCAL.key}_${providerId}`, key);
+  else localStorage.removeItem(`${AI_LOCAL.key}_${providerId}`);
+  localStorage.removeItem(AI_LOCAL.key);
+  if (model) localStorage.setItem(AI_LOCAL.model, model);
+  else localStorage.removeItem(AI_LOCAL.model);
+  if (proxy) localStorage.setItem(AI_LOCAL.proxy, proxy);
+  else localStorage.removeItem(AI_LOCAL.proxy);
+  if (token) localStorage.setItem(AI_LOCAL.github, token);
+  else localStorage.removeItem(AI_LOCAL.github);
+  setAiStatus('Настройки сохранены только в этом браузере.', false);
+}
+
+function parseAiJson(raw) {
+  const text = String(raw || '').trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('AI вернул ответ без JSON.');
+  return JSON.parse(text.slice(start, end + 1));
+}
+
+function normalizeAiDraft(obj) {
+  const news = obj?.news || {};
+  const changelog = obj?.changelog || {};
+  const itemsRu = Array.isArray(changelog.items_ru)
+    ? changelog.items_ru
+    : (Array.isArray(changelog.items) ? changelog.items : []);
+  const itemsEn = Array.isArray(changelog.items_en) ? changelog.items_en : itemsRu;
+
+  return {
+    news: {
+      tag_ru: String(news.tag_ru || news.tag || 'Обновление').trim(),
+      tag_en: String(news.tag_en || news.tag || 'Update').trim(),
+      title_ru: String(news.title_ru || news.title || '').trim(),
+      title_en: String(news.title_en || news.title || '').trim(),
+      body_ru: String(news.body_ru || news.body || '').trim(),
+      body_en: String(news.body_en || news.body || '').trim()
+    },
+    changelog: {
+      version: String(changelog.version || '').trim(),
+      title_ru: String(changelog.title_ru || changelog.title || '').trim(),
+      title_en: String(changelog.title_en || changelog.title || '').trim(),
+      items_ru: itemsRu.map(item => String(item || '').trim()).filter(Boolean),
+      items_en: itemsEn.map(item => String(item || '').trim()).filter(Boolean)
+    }
+  };
+}
+
+function renderAiPreview() {
+  const box = aiEl('aiPreview');
+  const publishBtn = aiEl('aiPublishBtn');
+  if (!box) return;
+  if (!aiDraft) {
+    box.hidden = true;
+    box.innerHTML = '';
+    if (publishBtn) publishBtn.hidden = true;
+    return;
+  }
+
+  const news = aiDraft.news;
+  const change = aiDraft.changelog;
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="ai-preview-head">Предпросмотр публикации</div>
+    <article class="news-item">
+      <div class="news-meta">
+        <span class="news-date">${escapeHtml(new Date().toISOString().slice(0, 10))}</span>
+        <span class="news-tag">${escapeHtml(news.tag_ru)}</span>
+      </div>
+      <h3 class="news-title">${escapeHtml(news.title_ru)}</h3>
+      <div class="news-body">${renderPostBody(news.body_ru)}</div>
+    </article>
+    <div class="changelog-entry">
+      <div class="changelog-head">
+        <span class="changelog-version">v${escapeHtml(change.version)}</span>
+        <span class="changelog-date">${escapeHtml(new Date().toISOString().slice(0, 10))}</span>
+      </div>
+      ${change.title_ru ? `<div class="changelog-name">${escapeHtml(change.title_ru)}</div>` : ''}
+      <ul>${change.items_ru.map(item => `<li>${renderInlineMarkdown(item)}</li>`).join('')}</ul>
+    </div>
+  `;
+  if (publishBtn) publishBtn.hidden = false;
+}
+
+function buildProxyUrl(url, proxy) {
+  const p = String(proxy || '').trim();
+  if (!p) return url;
+  if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(url));
+  return p + encodeURIComponent(url);
+}
+
+async function callAiModel(providerId, key, model, proxy, systemPrompt, userPrompt) {
+  const provider = AI_PROVIDERS[providerId] || AI_PROVIDERS.deepseek;
+
+  if (provider.kind === 'gemini') {
+    const base = `${provider.endpoint}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+    const response = await fetch(buildProxyUrl(base, proxy), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.55,
+          maxOutputTokens: 1600,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+    if (!response.ok) {
+      const t = await response.text();
+      throw new Error(`Gemini HTTP ${response.status}: ${t.slice(0, 300)}`);
+    }
+    const data = await response.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    return parts.map(part => part.text || '').join('');
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${key}`
+  };
+  if (providerId === 'openrouter') {
+    headers['HTTP-Referer'] = window.location.origin;
+    headers['X-Title'] = 'HydraClient Admin';
+  }
+
+  const response = await fetch(buildProxyUrl(provider.endpoint, proxy), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ],
+      temperature: 0.55,
+      max_tokens: 1600
+    })
+  });
+  if (!response.ok) {
+    const t = await response.text();
+    throw new Error(`${provider.label} HTTP ${response.status}: ${t.slice(0, 300)}`);
+  }
+  const data = await response.json();
+  return data?.choices?.[0]?.message?.content || '';
+}
+
+async function handleAiGenerate() {
+  const providerId = aiEl('aiProvider')?.value || 'deepseek';
+  const provider = AI_PROVIDERS[providerId] || AI_PROVIDERS.deepseek;
+  const key = (aiEl('aiKey')?.value || '').trim();
+  const model = (aiEl('aiModel')?.value || '').trim() || provider.model;
+  const proxy = (aiEl('aiProxy')?.value || '').trim();
+  const prompt = (aiEl('aiPrompt')?.value || '').trim();
+  const button = aiEl('aiGenerateBtn');
+
+  if (!key) return setAiStatus('Укажите API key выбранного провайдера.', true);
+  if (prompt.length < 5) return setAiStatus('Опишите обновление хотя бы одним предложением.', true);
+  if (providerId === 'openrouter' && !proxy) {
+    return setAiStatus('OpenRouter блокирует прямой запрос из браузера (CORS). Укажите CORS-прокси или выберите DeepSeek / Gemini / Mistral.', true);
+  }
+
+  saveAiSettings();
+  if (button) button.disabled = true;
+  setAiStatus(`Генерирую новость и changelog через ${provider.label}...`, false);
+
+  try {
+    let currentVersion = '20';
+    try {
+      const manifestResponse = await fetch(`launcher-update.json?_=${Date.now()}`, { cache: 'no-store' });
+      if (manifestResponse.ok) {
+        const manifest = await manifestResponse.json();
+        if (manifest.version) currentVersion = String(manifest.version);
+      }
+    } catch (error) {
+      // keep the fallback version
+    }
+
+    const nextVersion = /^\d+$/.test(currentVersion) ? String(Number(currentVersion) + 1) : currentVersion;
+    const systemPrompt = [
+      'Ты — редактор проекта HydraClient, платного Minecraft-клиента.',
+      'Твоя задача: по краткому описанию администратора подготовить новость для сайта и запись changelog.',
+      'Пиши на русском и английском языках. Стиль: уверенный, дружелюбный, без воды и без обещаний того, чего нет в описании.',
+      'Верни ТОЛЬКО валидный JSON без markdown-обёрток и без пояснений.',
+      'Схема JSON:',
+      '{"news":{"tag_ru":"Обновление","tag_en":"Update","title_ru":"...","title_en":"...","body_ru":"...","body_en":"..."},"changelog":{"version":"20","title_ru":"...","title_en":"...","items_ru":["..."],"items_en":["..."]}}',
+      'body_ru и body_en: 2–4 коротких абзаца, разделяй абзацы двойным переводом строки. Не используй HTML.',
+      'items_ru и items_en: 3–6 конкретных пунктов изменений.'
+    ].join('\n');
+
+    const userPrompt = [
+      `Описание обновления от администратора:\n${prompt}`,
+      `Текущая версия лаунчера: ${currentVersion}. Следующая версия: ${nextVersion}.`,
+      `Используй версию ${nextVersion} в changelog.`
+    ].join('\n\n');
+
+    const raw = await callAiModel(providerId, key, model, proxy, systemPrompt, userPrompt);
+    const parsed = normalizeAiDraft(parseAiJson(raw));
+
+    if (!parsed.news.title_ru || !parsed.news.body_ru) {
+      throw new Error('AI не заполнил заголовок или текст новости.');
+    }
+    if (!parsed.changelog.version) parsed.changelog.version = nextVersion;
+    if (!parsed.changelog.items_ru.length) {
+      parsed.changelog.items_ru = ['Обновление клиента.'];
+      parsed.changelog.items_en = ['Client update.'];
+    }
+
+    aiDraft = parsed;
+    renderAiPreview();
+    setAiStatus('Готово. Проверьте предпросмотр и опубликуйте.', false);
+  } catch (error) {
+    aiDraft = null;
+    renderAiPreview();
+    setAiStatus(`Ошибка генерации: ${error.message}`, true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function b64EncodeUnicode(text) {
+  return btoa(unescape(encodeURIComponent(text)));
+}
+
+function b64DecodeUnicode(text) {
+  return decodeURIComponent(escape(atob(String(text || '').replace(/\s/g, ''))));
+}
+
+function ghHeaders(token) {
+  return {
+    'Authorization': `Bearer ${token}`,
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+}
+
+async function ghReadFile(token, target, path) {
+  const url = `https://api.github.com/repos/${target.repo}/contents/${path}?ref=${encodeURIComponent(target.branch)}&_=${Date.now()}`;
+  const response = await fetch(url, { headers: ghHeaders(token), cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GitHub GET ${target.repo}: HTTP ${response.status}`);
+  const data = await response.json();
+  if (!data || !data.content) return null;
+  return { content: b64DecodeUnicode(data.content), sha: data.sha };
+}
+
+async function ghWriteFile(token, target, path, content, sha, message) {
+  const body = {
+    message,
+    content: b64EncodeUnicode(content),
+    branch: target.branch
+  };
+  if (sha) body.sha = sha;
+
+  const response = await fetch(`https://api.github.com/repos/${target.repo}/contents/${path}`, {
+    method: 'PUT',
+    headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`GitHub PUT ${target.repo}: HTTP ${response.status} ${errorText.slice(0, 200)}`);
+  }
+}
+
+async function handleAiPublish() {
+  if (!aiDraft) return setAiStatus('Сначала сгенерируйте обновление.', true);
+  const token = (aiEl('aiGithubToken')?.value || '').trim();
+  if (!token) return setAiStatus('Укажите GitHub token с правом contents: write.', true);
+  if (!confirm('Опубликовать новость и changelog на сайте и в лаунчере?')) return;
+
+  saveAiSettings();
+  const button = aiEl('aiPublishBtn');
+  if (button) button.disabled = true;
+
+  try {
+    const date = new Date().toISOString().slice(0, 10);
+    const entry = {
+      id: `${date}-${Math.random().toString(36).slice(2, 8)}`,
+      date,
+      ...aiDraft.news
+    };
+    const change = { ...aiDraft.changelog, date };
+
+    for (const target of AI_REPOS) {
+      setAiStatus(`Публикую в ${target.repo}...`, false);
+      const current = await ghReadFile(token, target, 'news.json');
+      let data = { schema: 1, news: [], changelog: [] };
+      if (current?.content) {
+        try { data = JSON.parse(current.content) || data; } catch (error) { /* replace broken file */ }
+      }
+      if (!Array.isArray(data.news)) data.news = [];
+      if (!Array.isArray(data.changelog)) data.changelog = [];
+      data.schema = 1;
+      data.updated_at = new Date().toISOString();
+      data.news = [entry, ...data.news.filter(item => item.id !== entry.id)];
+      data.changelog = [change, ...data.changelog.filter(item => String(item.version) !== String(change.version))];
+
+      const content = `${JSON.stringify(data, null, 2)}\n`;
+      await ghWriteFile(token, target, 'news.json', content, current?.sha, 'Publish news and changelog from admin AI');
+    }
+
+    siteNewsData = null;
+    await loadNews();
+    setAiStatus('Опубликовано на сайте и в лаунчере. Обновление появится после кэша GitHub Pages.', false);
+    showToast('Новость и changelog опубликованы', 'success');
+  } catch (error) {
+    setAiStatus(`Ошибка публикации: ${error.message}`, true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
